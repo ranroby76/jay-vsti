@@ -1,0 +1,381 @@
+# D:\workspace\SONIFY PLUGINS jay\.github\workflows\build_mac.yml
+#
+# Jay for macOS: Jay.vst3, Jay.component (AU) and Jay.clap, each one universal (Apple Silicon and
+# Intel in one binary), each signed,
+# notarized and stapled when the signing secrets are there (the same ones as Sonify's, Grex's and
+# Zodiak's), and packed in a DMG. Without the secrets the bundles are signed ad hoc and still uploaded.
+#
+# Cayman's build_mac.yml (D:\workspace\SONIFY PLUGINS cayman) with Jay's names, codes and README.
+
+name: Build macOS
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+env:
+  PLUGIN_NAME: "Jay"
+  # Keep PLUGIN_VERSION in step with JAY_VERSION in src/Version.h (CMakeLists.txt reads it there).
+  PLUGIN_VERSION: "0.1.0"
+  # JUCE 9.0.5, the release Jay is built with on Windows. Pinned, not a branch.
+  JUCE_VERSION: "9.0.5"
+
+jobs:
+  build_mac:
+    name: Build macOS VST3 + AU + CLAP (universal)
+    runs-on: macos-15
+
+    env:
+      # At job level: the secrets context isn't available to the workflow-level env, nor to a
+      # step's if:. Without the secrets the plugins are still built (signed ad hoc) and uploaded.
+      SIGNING_ENABLED: ${{ secrets.MACOS_CERTIFICATE }}
+      KEYCHAIN_PASSWORD: "actions-keychain-pw"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          brew install ninja
+          brew install cmake || brew upgrade cmake
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.7
+
+      - name: Clone JUCE
+        run: |
+          git clone --depth 1 --branch ${{ env.JUCE_VERSION }} https://github.com/juce-framework/JUCE.git libs/JUCE
+          echo "JUCE ${{ env.JUCE_VERSION }} -> libs/JUCE"
+
+      # --recursive: clap and clap-helpers are its submodules, and clap_juce_extensions_plugin()
+      # fails at configure time without them.
+      - name: Clone clap-juce-extensions
+        run: |
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/free-audio/clap-juce-extensions.git libs/CLAP_Extensions
+          git -C libs/CLAP_Extensions log -1 --format="clap-juce-extensions %H (%cs)"
+
+      - name: Import Signing Certificate
+        if: ${{ env.SIGNING_ENABLED != '' }}
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          echo "$BUILD_CERTIFICATE_BASE64" | base64 --decode > certificate.p12
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+
+          security import certificate.p12 -k build.keychain -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple:,codesign:,productsign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+
+          echo "Available signing identities:"
+          security find-identity -v -p codesigning build.keychain
+
+          rm certificate.p12
+
+      # One configure for all three: juce_add_plugin makes the VST3 and the AU (AU only on a Mac),
+      # clap_juce_extensions_plugin the CLAP beside them.
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            -DJUCE_DIR="${{ github.workspace }}/libs/JUCE" \
+            -DCLAP_EXTENSIONS_DIR="${{ github.workspace }}/libs/CLAP_Extensions"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target Jay_VST3 Jay_AU Jay_CLAP
+
+      # Found by name (never a fixed path), and each must hold both kinds of Mac.
+      - name: Verify Builds
+        id: find_plugins
+        run: |
+          find build -maxdepth 6 \( -name "*.vst3" -o -name "*.clap" -o -name "*.component" \) | head -20
+
+          VST3_PATH=$(find build -type d -name "${PLUGIN_NAME}.vst3" -path "*_artefacts*" | head -1)
+          AU_PATH=$(find build -type d -name "${PLUGIN_NAME}.component" -path "*_artefacts*" | head -1)
+          CLAP_PATH=$(find build -maxdepth 6 -name "${PLUGIN_NAME}.clap" -path "*_artefacts*" | head -1)
+
+          echo "VST3_PATH=$VST3_PATH" >> $GITHUB_OUTPUT
+          echo "AU_PATH=$AU_PATH"     >> $GITHUB_OUTPUT
+          echo "CLAP_PATH=$CLAP_PATH" >> $GITHUB_OUTPUT
+
+          FAIL=0
+
+          for pair in "VST3:$VST3_PATH" "AU:$AU_PATH" "CLAP:$CLAP_PATH"; do
+            KIND="${pair%%:*}"
+            BUNDLE="${pair#*:}"
+
+            if [ -z "$BUNDLE" ]; then
+              echo "::error::$KIND NOT found"
+              FAIL=1
+              continue
+            fi
+
+            BIN=$(find "$BUNDLE/Contents/MacOS" -type f | head -1)
+            echo "$KIND: $BUNDLE"
+            lipo -info "$BIN"
+
+            for arch in arm64 x86_64; do
+              if ! lipo -archs "$BIN" | grep -qw "$arch"; then
+                echo "::error::$KIND has no $arch code"
+                FAIL=1
+              fi
+            done
+          done
+
+          exit $FAIL
+
+      # Without the secrets: each bundle signed ad hoc, so it loads on the Mac it's copied to once
+      # the user allows it.
+      - name: Sign Ad Hoc
+        if: ${{ env.SIGNING_ENABLED == '' }}
+        env:
+          VST3_PATH: ${{ steps.find_plugins.outputs.VST3_PATH }}
+          AU_PATH: ${{ steps.find_plugins.outputs.AU_PATH }}
+          CLAP_PATH: ${{ steps.find_plugins.outputs.CLAP_PATH }}
+        run: |
+          for BUNDLE in "$VST3_PATH" "$AU_PATH" "$CLAP_PATH"; do
+            codesign --force --deep --sign - "$BUNDLE"
+            codesign --verify --deep --strict --verbose=2 "$BUNDLE"
+          done
+
+      # The AU as Logic sees it: installed for this user, then Apple's validator.
+      - name: Validate AU
+        env:
+          AU_PATH: ${{ steps.find_plugins.outputs.AU_PATH }}
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU_PATH" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+
+          if auval -v aumu Jayy Fnan; then
+            echo "auval: PASS"
+          else
+            echo "::warning::auval did not pass Jay's AU (see the log above)"
+          fi
+
+          rm -rf ~/Library/Audio/Plug-Ins/Components/${PLUGIN_NAME}.component
+
+      # A plugin runs inside its host's process, so the host's entitlements are the ones that count;
+      # these are Grex's, which notarize as they are. Jay loads other plugins (the synths it captures),
+      # so disable-library-validation matters here.
+      - name: Create Entitlements File
+        if: ${{ env.SIGNING_ENABLED != '' }}
+        run: |
+          cat > entitlements.plist << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>com.apple.security.cs.allow-jit</key>
+              <true/>
+              <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+              <true/>
+              <key>com.apple.security.cs.disable-library-validation</key>
+              <true/>
+          </dict>
+          </plist>
+          EOF
+          echo "Created entitlements.plist"
+
+      # Written out as a script so the retry below can run the whole sign + notarize + staple
+      # again: Apple's notary service times out now and then.
+      - name: Create Notarization Script
+        if: ${{ env.SIGNING_ENABLED != '' }}
+        env:
+          VST3_PATH: ${{ steps.find_plugins.outputs.VST3_PATH }}
+          AU_PATH: ${{ steps.find_plugins.outputs.AU_PATH }}
+          CLAP_PATH: ${{ steps.find_plugins.outputs.CLAP_PATH }}
+        run: |
+          # Unquoted: the paths are written in as they are now.
+          cat > notarize_all.sh << EOF
+          #!/bin/bash
+          set -e
+          VST3_PATH="${VST3_PATH}"
+          AU_PATH="${AU_PATH}"
+          CLAP_PATH="${CLAP_PATH}"
+          KEYCHAIN_PASSWORD="${KEYCHAIN_PASSWORD}"
+          EOF
+
+          # Quoted: APPLE_ID and the rest are read when it runs (the retry step gives them).
+          cat >> notarize_all.sh << 'EOF'
+
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security list-keychains -d user -s build.keychain
+
+          IDENTITY=$(security find-identity -v -p codesigning build.keychain | grep "Developer ID Application" | head -1 | grep -o '"[^"]*"' | sed 's/"//g')
+
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::No Developer ID Application certificate found"
+            security find-identity -v -p codesigning build.keychain
+            exit 1
+          fi
+
+          echo "Signing with: $IDENTITY"
+
+          sign_and_notarize() {
+            BUNDLE="$1"
+            ZIP_NAME="$2"
+            NAME=$(basename "$BUNDLE")
+            echo "=== $NAME ==="
+
+            # What's inside first, the bundle last: its signature covers what's inside it.
+            find "$BUNDLE" -type f \( -name "*.dylib" -o -name "*.so" \) \
+              -exec codesign --force --strict --options runtime --sign "$IDENTITY" --timestamp --entitlements entitlements.plist {} \;
+
+            codesign --force --strict --options runtime --sign "$IDENTITY" --timestamp --entitlements entitlements.plist "$BUNDLE"
+            codesign --verify --strict --verbose=2 "$BUNDLE"
+
+            rm -f "$ZIP_NAME"
+            /usr/bin/ditto -c -k --keepParent "$BUNDLE" "$ZIP_NAME"
+
+            xcrun notarytool submit "$ZIP_NAME" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_PASSWORD" \
+              --team-id "$TEAM_ID" \
+              --wait
+
+            # The bundle itself is stapled: it stays notarized once it's dragged out of the DMG.
+            xcrun stapler staple "$BUNDLE"
+            echo "$NAME done"
+          }
+
+          sign_and_notarize "$VST3_PATH" "Jay_VST3.zip"
+          sign_and_notarize "$AU_PATH"   "Jay_AU.zip"
+          sign_and_notarize "$CLAP_PATH" "Jay_CLAP.zip"
+          EOF
+
+          chmod +x notarize_all.sh
+
+      - name: Sign & Notarize Plugins
+        if: ${{ env.SIGNING_ENABLED != '' }}
+        uses: nick-fields/retry@v3
+        env:
+          APPLE_ID: ${{ secrets.MACOS_NOTARIZATION_USERNAME }}
+          APPLE_PASSWORD: ${{ secrets.MACOS_NOTARIZATION_PASSWORD }}
+          TEAM_ID: ${{ secrets.MACOS_NOTARIZATION_TEAM_ID }}
+        with:
+          timeout_minutes: 45
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: ./notarize_all.sh
+
+      - name: Create DMG
+        env:
+          VST3_PATH: ${{ steps.find_plugins.outputs.VST3_PATH }}
+          AU_PATH: ${{ steps.find_plugins.outputs.AU_PATH }}
+          CLAP_PATH: ${{ steps.find_plugins.outputs.CLAP_PATH }}
+        run: |
+          mkdir -p dmg_contents/VST3 dmg_contents/AU dmg_contents/CLAP
+          cp -R "$VST3_PATH" dmg_contents/VST3/
+          cp -R "$AU_PATH"   dmg_contents/AU/
+          cp -R "$CLAP_PATH" dmg_contents/CLAP/
+          # Beside the plugins, not inside them: they are signed already.
+          cp assets/fonts/fonts_license.txt dmg_contents/
+
+          cat > dmg_contents/README.txt << README
+          Jay ${PLUGIN_VERSION} - Fanan
+          ================
+
+          Jay, the capture sampler: load up to 8 VST3 or AU instruments, capture them key by
+          key into one multisampled instrument, and play it with filters, a modulation matrix
+          and effects. Export it as SFZ.
+          Universal: Apple Silicon and Intel.
+
+          Copy each plugin to its folder:
+
+            VST3  ->  /Library/Audio/Plug-Ins/VST3/
+            AU    ->  /Library/Audio/Plug-Ins/Components/
+            CLAP  ->  /Library/Audio/Plug-Ins/CLAP/
+
+          (or the same folders under ~/Library for your user alone), then restart your DAW.
+
+          Jay keeps its settings, registration and MIDI map in ~/Library/Fanan/Jay and your
+          captures, presets and MIDI maps in ~/Documents/Jay.
+          README
+
+          DMG="${PLUGIN_NAME}_Mac_v${PLUGIN_VERSION}.dmg"
+
+          # "hdiutil: create failed - Resource busy" is a known hiccup of GitHub's Mac runners
+          # (XProtect holds the new image a moment): XProtect is stopped first, and the DMG is
+          # made again after a pause when it fails anyway.
+          sudo pkill -9 XProtect >/dev/null 2>&1 || true
+          for i in 1 2 3 4 5 6 7 8 9 10; do pgrep XProtect >/dev/null || break; sleep 3; done
+
+          made=no
+          for attempt in 1 2 3 4 5; do
+            if hdiutil create \
+                 -volname "${PLUGIN_NAME} v${PLUGIN_VERSION}" \
+                 -srcfolder dmg_contents \
+                 -ov -format UDZO \
+                 "$DMG"; then
+              made=yes
+              break
+            fi
+
+            echo "hdiutil create failed (try $attempt of 5): trying again in $((attempt * 10)) s"
+            rm -f "$DMG"
+            sudo pkill -9 XProtect >/dev/null 2>&1 || true
+            sleep $((attempt * 10))
+          done
+
+          if [ "$made" != yes ]; then
+            echo "::error::The DMG couldn't be made (hdiutil kept failing)"
+            exit 1
+          fi
+
+          ls -lh "$DMG"
+          echo "DMG=$DMG" >> $GITHUB_ENV
+
+      - name: Sign, Notarize & Staple DMG
+        if: ${{ env.SIGNING_ENABLED != '' }}
+        env:
+          APPLE_ID: ${{ secrets.MACOS_NOTARIZATION_USERNAME }}
+          APPLE_PASSWORD: ${{ secrets.MACOS_NOTARIZATION_PASSWORD }}
+          TEAM_ID: ${{ secrets.MACOS_NOTARIZATION_TEAM_ID }}
+        run: |
+          IDENTITY=$(security find-identity -v -p codesigning build.keychain | grep "Developer ID Application" | head -1 | grep -o '"[^"]*"' | sed 's/"//g')
+          codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" \
+            --team-id "$TEAM_ID" \
+            --wait
+
+          # Apple's ticket server drops the connection now and then: tried up to 8 times. The
+          # bundles inside carry their own stapled tickets, so a DMG left unstapled is a warning.
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if xcrun stapler staple "$DMG"; then
+              xcrun stapler validate "$DMG" || echo "::warning::The DMG's stapled ticket couldn't be validated"
+              echo "DMG is signed, notarized, and stapled"
+              exit 0
+            fi
+            echo "Stapling failed (attempt $attempt of 8): trying again in $((attempt * 30)) s"
+            sleep $((attempt * 30))
+          done
+
+          echo "::warning::The DMG is signed and notarized, but its ticket isn't stapled (the plugins inside have theirs)"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PLUGIN_NAME }}-Mac-v${{ env.PLUGIN_VERSION }}
+          path: ${{ env.PLUGIN_NAME }}_Mac_v*.dmg
+          if-no-files-found: error
+
+      - name: Cleanup Keychain
+        if: always()
+        run: security delete-keychain build.keychain 2>/dev/null || true

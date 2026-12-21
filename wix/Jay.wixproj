@@ -1,0 +1,26 @@
+<!-- D:\workspace\SONIFY PLUGINS jay\wix\Jay.wixproj -->
+<!-- Jay's Windows installer (an MSI), one for each kind of Windows. Build Jay with CMake first
+     (Release: build for x64, build-arm64 for ARM64), then, online the first time (NuGet brings the
+     WiX toolset), from D:\workspace\SONIFY PLUGINS jay:
+       dotnet build wix\Jay.wixproj -c Release -p:Platform=x64
+       dotnet build wix\Jay.wixproj -c Release -p:Platform=ARM64
+     The installers land in wix\bin\x64\Release\Jay-Setup-x64.msi and
+     wix\bin\ARM64\Release\Jay-Setup-ARM64.msi.
+     The version is read from src\Version.h (JAY_VERSION), as CMakeLists.txt reads it.
+     The pictures are wix\art\JayDialog.bmp and JayBanner.bmp (wix\art\make_art.ps1 draws them). -->
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <OutputName>Jay-Setup-$(Platform)</OutputName>
+    <JayBuild Condition="'$(Platform)' == 'ARM64'">build-arm64</JayBuild>
+    <JayBuild Condition="'$(Platform)' != 'ARM64'">build</JayBuild>
+    <BuildDir>$(MSBuildProjectDirectory)\..\$(JayBuild)\Jay_artefacts\Release</BuildDir>
+    <JayVersionLine>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\src\Version.h'))</JayVersionLine>
+    <JayVersion>$([System.Text.RegularExpressions.Regex]::Match($(JayVersionLine), 'JAY_VERSION\s+"([0-9.]+)"').Groups[1].Value)</JayVersion>
+    <DefineConstants>Version=$(JayVersion);BuildDir=$(BuildDir)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

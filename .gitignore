@@ -1,0 +1,23 @@
+# Builds (Windows x64 and ARM64, and the workflows' own)
+/build/
+/build-*/
+/out/
+# The workflows clone JUCE and clap-juce-extensions here
+/libs/
+# The installer's build output
+/wix/bin/
+/wix/obj/
+/wix/build_*.txt
+# Editors and the OS
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
+# Never: signing material and secrets
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+.env

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- D:\workspace\SONIFY PLUGINS jay\wix\Package.wxs -->
+<!-- Jay's installer: the VST3 bundle goes to Common Files\VST3\Jay.vst3 and the CLAP plugin to
+     Common Files\CLAP\Jay.clap, where DAWs look for them; each is a feature of its own, so either can
+     be left out. The fonts' licence goes inside the VST3 bundle (Contents\Resources). Everything
+     inside the bundle is taken as the build made it, so nothing here changes when the build adds a
+     file there.
+     Jay's own folders (settings, the registration and the MIDI map in AppData\Roaming\Fanan\Jay;
+     captures, presets and MIDI maps in Documents\Jay) are never touched, by install or uninstall. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <?ifndef BuildDir ?>
+  <?define BuildDir = "$(sys.SOURCEFILEDIR)..\build\Jay_artefacts\Release" ?>
+  <?endif?>
+
+  <Package Name="Jay"
+           Manufacturer="Fanan"
+           Version="$(var.Version)"
+           UpgradeCode="3F2C1506-850A-4FCB-A697-5C436B25C618"
+           Scope="perMachine">
+
+    <!-- A newer installer replaces the installed Jay (the same version too, for test builds). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Jay is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Jay's icon in Installed apps -->
+    <Icon Id="JayIcon" SourceFile="$(sys.SOURCEFILEDIR)..\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="JayIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://fanan.com" />
+
+    <StandardDirectory Id="CommonFiles64Folder">
+      <Directory Id="VST3Folder" Name="VST3">
+        <Directory Id="JayVst3" Name="Jay.vst3" />
+      </Directory>
+      <Directory Id="CLAPFolder" Name="CLAP" />
+    </StandardDirectory>
+
+    <!-- The VST3 bundle, its folders kept as they are. -->
+    <ComponentGroup Id="Vst3Files" Directory="JayVst3">
+      <Files Include="$(var.BuildDir)\VST3\Jay.vst3\**" />
+      <Component Subdirectory="Contents\Resources">
+        <File Source="$(sys.SOURCEFILEDIR)..\assets\fonts\fonts_license.txt" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="ClapFiles" Directory="CLAPFolder">
+      <Component>
+        <File Source="$(var.BuildDir)\CLAP\Jay.clap" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Jay" Description="Jay, the capture sampler by Fanan."
+             Display="expand" AllowAbsent="no" AllowAdvertise="no">
+      <Feature Id="Vst3" Title="VST3 plugin" AllowAdvertise="no"
+               Description="Jay.vst3, in Common Files\VST3: for Cubase, Ableton Live, FL Studio, Studio One, Reaper and most DAWs.">
+        <ComponentGroupRef Id="Vst3Files" />
+      </Feature>
+      <Feature Id="Clap" Title="CLAP plugin" AllowAdvertise="no"
+               Description="Jay.clap, in Common Files\CLAP: for Bitwig Studio, Reaper and other CLAP hosts.">
+        <ComponentGroupRef Id="ClapFiles" />
+      </Feature>
+    </Feature>
+
+    <!-- The wizard: welcome, licence, the choice of plugins, ready, progress, finish, in Jay's own
+         pictures: the welcome and finish pages' panel (493 x 312, its left 164 pixels showing) and
+         the banner along the top of the pages between (493 x 58). -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(sys.SOURCEFILEDIR)License.rtf" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(sys.SOURCEFILEDIR)art\JayDialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(sys.SOURCEFILEDIR)art\JayBanner.bmp" />
+
+    <UI>
+      <ui:WixUI Id="WixUI_FeatureTree" />
+    </UI>
+  </Package>
+</Wix>
