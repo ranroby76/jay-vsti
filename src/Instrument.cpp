@@ -275,7 +275,7 @@ namespace jay
             if (std::memcmp (magic, patchMagic, 8) != 0 || size <= 0 || size > total - 16) return {};
             in.setPosition (total - 16 - size);
             juce::MemoryBlock mb;
-            in.readIntoMemoryBlock (mb, (juce::ssize_t) size);
+            in.readIntoMemoryBlock (mb, (juce::pointer_sized_int) size);
             const auto xml = juce::parseXML (mb.toString());
             const auto vt = xml != nullptr ? juce::ValueTree::fromXml (*xml) : juce::ValueTree();
             return vt.hasType ("JayPatch") ? vt : juce::ValueTree();

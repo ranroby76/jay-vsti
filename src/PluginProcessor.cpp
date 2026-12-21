@@ -201,7 +201,7 @@ void JayProcessor::install (std::shared_ptr<jay::Instrument> inst, bool freshPar
         applyLoopSync (*inst);
     }
 
-    patchFile = {};   // a new instrument is not saved anywhere yet
+    patchFile = juce::File();   // a new instrument is not saved anywhere yet
     jay::InstrumentPtr shared = inst;
     sampler.setInstrument (shared);
     if (shared != nullptr) encodeInstrumentState (shared);
