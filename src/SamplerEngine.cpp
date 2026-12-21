@@ -669,7 +669,7 @@ namespace jay
         v.zoneGain = juce::Decibels::decibelsToGain (z.volumeDb);
         v.looping = z.loop && z.loopEnd > z.loopStart;
         v.loopStart = z.loopStart;
-        v.loopEnd = juce::jmin<juce::int64> (z.loopEnd, z.audio.getNumSamples());
+        v.loopEnd = std::min<juce::int64> (z.loopEnd, z.audio.getNumSamples());
         v.sourceRate = z.sampleRate;
         v.playPosition = (double) z.offset;
         v.targetPitch = pitchFor (z, note) + (double) p.pitchVeltrack.load() * velocity / 127.0 / 100.0;
@@ -735,7 +735,7 @@ namespace jay
         v.sourceRate = z.sampleRate;
         v.looping = z.loop && z.loopEnd > z.loopStart;
         v.loopStart = z.loopStart;
-        v.loopEnd = juce::jmin<juce::int64> (z.loopEnd, z.audio.getNumSamples());
+        v.loopEnd = std::min<juce::int64> (z.loopEnd, z.audio.getNumSamples());
         v.targetPitch = pitchFor (z, note);
         if (v.playPosition >= z.audio.getNumSamples() - 1) v.playPosition = 0.0;
 

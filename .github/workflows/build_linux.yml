@@ -19,8 +19,8 @@ env:
   PLUGIN_NAME: "Jay"
   # Keep PLUGIN_VERSION in step with JAY_VERSION in src/Version.h (CMakeLists.txt reads it there).
   PLUGIN_VERSION: "0.1.0"
-  # JUCE 9.0.5, the release Jay is built with on Windows. Pinned, not a branch.
-  JUCE_VERSION: "9.0.5"
+  # JUCE 9.0.7, the release Jay is built with on Windows. Pinned, not a branch.
+  JUCE_VERSION: "9.0.7"
 
 jobs:
   build_linux:

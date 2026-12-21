@@ -17,7 +17,7 @@ aarch64), and **AU** on macOS.
 
 ## Building
 
-JUCE 9.0.5. JUCE 9 has no CLAP of its own, so CLAP comes from
+JUCE 9.0.7. JUCE 9 has no CLAP of its own, so CLAP comes from
 [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions).
 
 The CMake file looks for each one in this order: the `-D` flag, then the folder the GitHub workflows

@@ -65,7 +65,7 @@ namespace jay
             std::unique_ptr<juce::AudioFormatReader> r (audioFormats().createReaderFor (f));
             if (r == nullptr || r->lengthInSamples <= 0) return false;
             const int ch = juce::jlimit (1, 2, (int) r->numChannels);
-            const int len = (int) juce::jmin<juce::int64> (r->lengthInSamples, std::numeric_limits<int>::max() / 2);
+            const int len = (int) std::min<juce::int64> (r->lengthInSamples, std::numeric_limits<int>::max() / 2);
             z.audio.setSize (ch, len);
             r->read (&z.audio, 0, len, 0, true, ch > 1);
             z.sampleRate = r->sampleRate;

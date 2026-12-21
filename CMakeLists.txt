@@ -1,6 +1,6 @@
 # D:\workspace\SONIFY PLUGINS jay\CMakeLists.txt
 #
-# Jay - Fanan's capture sampler.  JUCE 9.0.5: VST3 and CLAP on Windows (x64 and ARM64), macOS and
+# Jay - Fanan's capture sampler.  JUCE 9.0.7: VST3 and CLAP on Windows (x64 and ARM64), macOS and
 # Linux, and AU on macOS. JUCE 9 builds no CLAP of its own: CLAP comes from clap-juce-extensions.
 # Hosts up to 8 VSTi plugins (loaded straight from their files, no scanning),
 # renders every unmuted slot together into one multisampled instrument, and
@@ -43,7 +43,7 @@ if(APPLE)
     endif()
 endif()
 
-# ---- JUCE 9.0.5 ----------------------------------------------------------------
+# ---- JUCE 9.0.7 ----------------------------------------------------------------
 # -DJUCE_DIR (or the older -DJAY_JUCE_PATH) wins; else libs/JUCE (where the GitHub workflows clone it);
 # else the development machine's D:/workspace/JUCE.
 if(NOT JUCE_DIR AND JAY_JUCE_PATH)
@@ -58,7 +58,7 @@ if(NOT JUCE_DIR)
     endforeach()
 endif()
 if(NOT JUCE_DIR OR NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "JUCE not found: pass -DJUCE_DIR=<your JUCE 9.0.5 folder>, or put it in ${CMAKE_CURRENT_SOURCE_DIR}/libs/JUCE")
+    message(FATAL_ERROR "JUCE not found: pass -DJUCE_DIR=<your JUCE 9.0.7 folder>, or put it in ${CMAKE_CURRENT_SOURCE_DIR}/libs/JUCE")
 endif()
 add_subdirectory("${JUCE_DIR}" JUCE)
 
